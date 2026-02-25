@@ -1,0 +1,320 @@
+import java.awt.*;
+import javax.swing.*;
+
+public class ATMGUI extends JFrame {
+    private JPanel mainPanel, loginPanel, menuPanel, balancePanel, withdrawalPanel, transferPanel, chequePanel, messagePanel;
+    private CardLayout cardLayout;
+    private JPasswordField pinField;
+    private JTextField accountField;
+    private JLabel balanceLabel, messageLabel;
+
+    private BankDatabase bankDatabase; // Backend
+    private CashDispenser cashDispenser; // Cash dispenser
+    private int currentAccountNumber; // Tracks logged-in account
+
+    public ATMGUI() {
+        bankDatabase = new BankDatabase();
+        cashDispenser = new CashDispenser();
+
+        // Initialize JFrame
+        setTitle("ATM System");
+        setSize(400, 300);
+        setDefaultCloseOperation(EXIT_ON_CLOSE);
+
+        cardLayout = new CardLayout();
+        mainPanel = new JPanel(cardLayout);
+
+        // Initialize panels
+        initLoginPanel();
+        initMenuPanel();
+        initBalancePanel();
+        initWithdrawalPanel();
+        initTransferPanel();
+        initChequePanel();
+        initMessagePanel();
+
+        mainPanel.add(loginPanel, "Login");
+        mainPanel.add(menuPanel, "Menu");
+        mainPanel.add(balancePanel, "Balance");
+        mainPanel.add(withdrawalPanel, "Withdrawal");
+        mainPanel.add(transferPanel, "Transfer");
+        mainPanel.add(chequePanel, "Cheque");
+        mainPanel.add(messagePanel, "Message");
+
+        add(mainPanel);
+        cardLayout.show(mainPanel, "Login");
+    }
+
+    private void initLoginPanel() {
+        loginPanel = new JPanel(new BorderLayout());
+        JLabel accountLabel = new JLabel("Account Number:");
+        JLabel pinLabel = new JLabel("PIN:");
+
+        accountField = new JTextField(10);
+        pinField = new JPasswordField(10);
+
+        JButton loginButton = new JButton("Login");
+        loginButton.addActionListener(e -> {
+            String account = accountField.getText();
+            String pin = new String(pinField.getPassword());
+            authenticate(account, pin);
+        });
+
+        JPanel inputPanel = new JPanel();
+        inputPanel.add(accountLabel);
+        inputPanel.add(accountField);
+        inputPanel.add(pinLabel);
+        inputPanel.add(pinField);
+
+        loginPanel.add(inputPanel, BorderLayout.CENTER);
+        loginPanel.add(loginButton, BorderLayout.SOUTH);
+    }
+
+    private void initMenuPanel() {
+        menuPanel = new JPanel(new GridLayout(5, 1, 10, 10));
+        JButton balanceButton = new JButton("Balance Inquiry");
+        JButton withdrawalButton = new JButton("Withdraw");
+        JButton transferButton = new JButton("Transfer");
+        JButton chequeButton = new JButton("Deposit Cheque");
+        JButton exitButton = new JButton("Exit");
+
+        balanceButton.addActionListener(e -> performBalanceInquiry());
+        withdrawalButton.addActionListener(e -> cardLayout.show(mainPanel, "Withdrawal"));
+        transferButton.addActionListener(e -> cardLayout.show(mainPanel, "Transfer"));
+        chequeButton.addActionListener(e -> cardLayout.show(mainPanel, "Cheque"));
+        exitButton.addActionListener(e -> logout());
+
+        menuPanel.add(balanceButton);
+        menuPanel.add(withdrawalButton);
+        menuPanel.add(transferButton);
+        menuPanel.add(chequeButton);
+        menuPanel.add(exitButton);
+    }
+
+    private void initBalancePanel() {
+        balancePanel = new JPanel(new BorderLayout());
+        balanceLabel = new JLabel("", SwingConstants.CENTER);
+        JButton backButton = new JButton("Back");
+        backButton.addActionListener(e -> cardLayout.show(mainPanel, "Menu"));
+
+        balancePanel.add(balanceLabel, BorderLayout.CENTER);
+        balancePanel.add(backButton, BorderLayout.SOUTH);
+    }
+
+    private void initWithdrawalPanel() {
+        withdrawalPanel = new JPanel(new GridLayout(7, 1, 10, 10));
+        JLabel instructionLabel = new JLabel("Select an amount to withdraw or enter custom amount:");
+
+        JButton button100 = new JButton("HK$ 100");
+        JButton button500 = new JButton("HK$ 500");
+        JButton button1000 = new JButton("HK$ 1000");
+        JTextField customAmountField = new JTextField();
+        JButton withdrawButton = new JButton("Withdraw");
+        JButton backButton = new JButton("Back");
+
+        button100.addActionListener(e -> processWithdrawal(100));
+        button500.addActionListener(e -> processWithdrawal(500));
+        button1000.addActionListener(e -> processWithdrawal(1000));
+        withdrawButton.addActionListener(e -> {
+            try {
+                int amount = Integer.parseInt(customAmountField.getText());
+                if (amount >= 100 && amount % 100 == 0) {
+                    processWithdrawal(amount);
+                } else {
+                    showMessage("Invalid amount. Please enter a multiple of HK$100.");
+                }
+            } catch (NumberFormatException ex) {
+                showMessage("Invalid input. Please enter a valid number.");
+            }
+        });
+        backButton.addActionListener(e -> cardLayout.show(mainPanel, "Menu"));
+
+        withdrawalPanel.add(instructionLabel);
+        withdrawalPanel.add(button100);
+        withdrawalPanel.add(button500);
+        withdrawalPanel.add(button1000);
+        withdrawalPanel.add(customAmountField);
+        withdrawalPanel.add(withdrawButton);
+        withdrawalPanel.add(backButton);
+    }
+
+    private void initTransferPanel() {
+        transferPanel = new JPanel(new GridLayout(6, 1, 10, 10));
+        JLabel accountLabel = new JLabel("Enter the target account number:");
+        JLabel amountLabel = new JLabel("Enter the amount to transfer:");
+    
+        JTextField targetAccountField = new JTextField();
+        JTextField transferAmountField = new JTextField();
+        JButton transferButton = new JButton("Transfer");
+        JButton backButton = new JButton("Back");
+    
+        transferButton.addActionListener(e -> {
+            String targetAccountInput = targetAccountField.getText();
+            String amountInput = transferAmountField.getText();
+    
+            if (targetAccountInput.isEmpty() || amountInput.isEmpty()) {
+                showMessage("Both fields are required.");
+                return;
+            }
+    
+            try {
+                int targetAccount = Integer.parseInt(targetAccountInput);
+                double amount = Double.parseDouble(amountInput);
+    
+                if (!bankDatabase.isValidAccount(targetAccount)) {
+                    showMessage("Target account does not exist.");
+                    return;
+                }
+    
+                if (targetAccount == currentAccountNumber) {
+                    showMessage("You cannot transfer funds to your own account.");
+                    return;
+                }
+    
+                if (bankDatabase.getAvailableBalance(currentAccountNumber) < amount) {
+                    showMessage("Insufficient funds in your account.");
+                    return;
+                }
+    
+                // Execute transfer logic
+                Transfer transfer = new Transfer(currentAccountNumber, new Screen(), bankDatabase, new Keypad());
+                transfer.executeGUI(targetAccount, amount);
+    
+                // Display success message before returning to the menu
+                showMessage("Transfer successful! Funds transferred: HK$" + amount);
+            } catch (NumberFormatException ex) {
+                showMessage("Invalid input. Please enter valid numbers.");
+            }
+        });
+    
+        backButton.addActionListener(e -> cardLayout.show(mainPanel, "Menu"));
+    
+        transferPanel.add(accountLabel);
+        transferPanel.add(targetAccountField);
+        transferPanel.add(amountLabel);
+        transferPanel.add(transferAmountField);
+        transferPanel.add(transferButton);
+        transferPanel.add(backButton);
+    }
+
+    private void initChequePanel() {
+        chequePanel = new JPanel(new GridLayout(4, 1, 10, 10));
+        JLabel amountLabel = new JLabel("Enter cheque amount: HK$");
+        JTextField chequeAmountField = new JTextField();
+        JButton depositButton = new JButton("Deposit");
+        JButton backButton = new JButton("Back");
+    
+        depositButton.addActionListener(e -> {
+            String amountInput = chequeAmountField.getText();
+    
+            if (amountInput.isEmpty()) {
+                showMessage("Cheque amount is required.");
+                return;
+            }
+    
+            try {
+                double chequeAmount = Double.parseDouble(amountInput);
+    
+                if (chequeAmount <= 0) {
+                    showMessage("Cheque amount must be greater than zero.");
+                    return;
+                }
+    
+                // Process the cheque deposit
+                ChequeTransaction chequeTransaction = new ChequeTransaction(
+                        currentAccountNumber, new Screen(), bankDatabase, new Keypad());
+                boolean result = chequeTransaction.executeGUI(chequeAmount);
+    
+                if (result) {
+                    // Show success message
+                    showMessage("Cheque successfully deposited! Funds added: HK$" + chequeAmount);
+                } else {
+                    // Show failure message
+                    showMessage("Cheque exceeds allowed limit. Deposit failed.");
+                }
+            } catch (NumberFormatException ex) {
+                showMessage("Invalid input. Please enter a valid number.");
+            }
+        });
+    
+        backButton.addActionListener(e -> cardLayout.show(mainPanel, "Menu"));
+    
+        chequePanel.add(amountLabel);
+        chequePanel.add(chequeAmountField);
+        chequePanel.add(depositButton);
+        chequePanel.add(backButton);
+    }
+
+    private void initMessagePanel() {
+        messagePanel = new JPanel(new BorderLayout());
+        messageLabel = new JLabel("", SwingConstants.CENTER);
+        JButton backButton = new JButton("Back");
+        backButton.addActionListener(e -> cardLayout.show(mainPanel, "Menu"));
+
+        messagePanel.add(messageLabel, BorderLayout.CENTER);
+        messagePanel.add(backButton, BorderLayout.SOUTH);
+    }
+
+    private void authenticate(String account, String pin) {
+        try {
+            int accountNumber = Integer.parseInt(account);
+            int pinNumber = Integer.parseInt(pin);
+
+            if (bankDatabase.authenticateUser(accountNumber, pinNumber)) {
+                currentAccountNumber = accountNumber;
+                cardLayout.show(mainPanel, "Menu");
+            } else {
+                showMessage("Invalid account number or PIN.");
+            }
+        } catch (NumberFormatException e) {
+            showMessage("Account number and PIN must be numeric.");
+        }
+    }
+
+    private void performBalanceInquiry() {
+        double availableBalance = bankDatabase.getAvailableBalance(currentAccountNumber);
+        double totalBalance = bankDatabase.getTotalBalance(currentAccountNumber);
+
+        balanceLabel.setText("<html>Available Balance: HK$" + availableBalance +
+                "<br>Total Balance: HK$" + totalBalance + "</html>");
+        cardLayout.show(mainPanel, "Balance");
+    }
+
+    private void processWithdrawal(int amount) {
+        Withdrawal withdrawal = new Withdrawal(
+                currentAccountNumber, new Screen(), bankDatabase, new Keypad(), cashDispenser);
+    
+        double availableBalance = bankDatabase.getAvailableBalance(currentAccountNumber);
+        if (amount > availableBalance) {
+            showMessage("Insufficient funds in your account.");
+            return;
+        }
+    
+        boolean success = withdrawal.executeGUI(amount);
+        if (success) {
+            showMessage("Please take your cash.");
+        } else {
+            showMessage("Withdrawal failed. Please try again.");
+        }
+    }
+
+    private void showMessage(String message) {
+        messageLabel.setText(message);
+        cardLayout.show(mainPanel, "Message");
+    }
+
+    private void logout() {
+        showMessage("Thank you for using the ATM.");
+        cardLayout.show(mainPanel, "Login");
+        currentAccountNumber = 0;
+        accountField.setText("");
+        pinField.setText("");
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> {
+            ATMGUI atmGui = new ATMGUI();
+            atmGui.setVisible(true);
+        });
+    }
+}
